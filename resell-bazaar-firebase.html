@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>ReSell Bazaar</title>
+<meta name="robots" content="noindex"><meta name="x-note" content="Online reselling store prototype with search bar, featured products, product catalogue, cart, referral wallet, login with OTP, delivery address with live location, and a separate admin panel to add products and accept orders. Looks like a Meesho or Shopify style storefront.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#faf7ff;--card:#fff;--tx:#1f1b2e;--mu:#6b6785;--pr:#7c3aed;--pr2:#ec4899;--bd:#e6e0f5;--ok:#16a34a;--wn:#d97706;--er:#dc2626;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14111f;--card:#1e1a2e;--tx:#f1eefc;--mu:#a29dc0;--bd:#2f2946;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14111f;--card:#1e1a2e;--tx:#f1eefc;--mu:#a29dc0;--bd:#2f2946;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:linear-gradient(90deg,var(--pr),var(--pr2));color:#fff;display:flex;align-items:center;gap:10px;padding:12px 16px}
+header h1{font-size:18px;margin:0;flex:1}header a,header button{color:#fff;background:rgba(255,255,255,.2);border:0;padding:7px 12px;border-radius:20px;cursor:pointer;font:inherit;font-size:13px;text-decoration:none}
+main{max-width:1000px;margin:0 auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px}
+.pimg{height:120px;border-radius:10px;background:linear-gradient(135deg,#ede9fe,#fce7f3);display:flex;align-items:center;justify-content:center;font-size:52px;overflow:hidden;margin-bottom:8px}
+.pimg img{width:100%;height:100%;object-fit:cover}
+.price{font-weight:700;color:var(--pr)}.mu{color:var(--mu);font-size:13px}
+button.p{background:var(--pr);color:#fff;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;font:inherit;width:100%}
+button.s{background:transparent;color:var(--pr);border:1px solid var(--pr);border-radius:10px;padding:7px 12px;cursor:pointer;font:inherit}
+input,select{width:100%;padding:10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;margin:4px 0 10px}
+label{font-size:13px;color:var(--mu)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+.box{background:var(--card);border-radius:16px;padding:18px;width:100%;max-width:420px;max-height:90vh;overflow:auto}
+.tag{display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;color:#fff}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}.tabs button{flex:0 0 auto}
+.tabs .on{background:var(--pr);color:#fff}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid var(--bd);text-align:left;font-size:13px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:12px;z-index:30;display:none;max-width:90%}
+.hero{background:linear-gradient(135deg,var(--pr),var(--pr2));color:#fff;border-radius:16px;padding:20px;margin-bottom:16px}
+.hero h2{margin:0 0 4px}
+</style>
+</head>
+<body>
+<header><h1 id="ttl">🛍️ ReSell Bazaar</h1><span id="hr"></span></header>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script><main id="app"></main>
+<div id="toast"></div><div id="rcb"></div>
+<script>
+/* ====== 1) APNA FIREBASE CONFIG YAHAN PASTE KAREIN ====== */
+var CFG={apiKey:"PASTE_API_KEY",authDomain:"PASTE_PROJECT.firebaseapp.com",projectId:"PASTE_PROJECT_ID",appId:"PASTE_APP_ID"};
+/* ====== 2) ADMIN KA NUMBER (rules me bhi yahi number likhein) ====== */
+var ADMIN_PHONE='+919999999999',REF_BONUS=50;
+firebase.initializeApp(CFG);var auth=firebase.auth(),fs=firebase.firestore(),FV=firebase.firestore.FieldValue;
+var db={products:[],orders:[],users:[]},me=null,cart=[],tab='orders',Q='',conf=null,pendRef='',geo=null,unsubs=[],rv=null;
+function isAdmin(){return me&&me.phoneNumber===ADMIN_PHONE}
+function myU(){return me&&db.users.find(u=>u.id===me.uid)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function toast(t){var e=document.getElementById('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',4500)}
+function modal(h){var m=document.getElementById('md');if(m)m.remove();if(!h)return;var d=document.createElement('div');d.className='modal';d.id='md';d.innerHTML='<div class="box">'+h+'</div>';d.onclick=e=>{if(e.target===d)d.remove()};document.body.appendChild(d)}
+function img(p){return p.img?'<img src="'+p.img+'" alt="">':esc(p.emoji||'📦')}
+function render(){location.hash==='#admin'?admin():shop()}
+window.onhashchange=render;
+fs.collection('products').onSnapshot(s=>{db.products=s.docs.map(d=>Object.assign({id:d.id},d.data()));if(!document.getElementById('md')||location.hash==='#admin')render()},e=>toast('Products load nahi hue: '+e.code));
+
+/* ---------- AUTH (phone OTP) ---------- */
+function login(){modal('<h3>Login / Sign up</h3><label>Mobile number (+91)</label><input id="em" type="tel" inputmode="numeric" maxlength="10" placeholder="10 digit number"><label>Referral code (optional)</label><input id="rc" placeholder="Jaise RS1A2B3C"><button class="p" onclick="sendOtp()">OTP bhejo</button>')}
+function sendOtp(){var e=document.getElementById('em').value.trim();if(!/^[6-9]\d{9}$/.test(e))return toast('Sahi 10 digit mobile number daalo');pendRef=document.getElementById('rc').value.trim().toUpperCase();
+ if(!rv)rv=new firebase.auth.RecaptchaVerifier('rcb',{size:'invisible'});
+ auth.signInWithPhoneNumber('+91'+e,rv).then(c=>{conf=c;modal('<h3>OTP verify karo</h3><p class="mu">+91 '+esc(e)+' par SMS gaya.</p><input id="ot" inputmode="numeric" maxlength="6" placeholder="6 digit OTP"><button class="p" onclick="verify()">Verify</button>')}).catch(x=>{toast('OTP nahi gaya: '+x.code);try{rv.clear()}catch(y){}rv=null})}
+function verify(){conf.confirm(document.getElementById('ot').value.trim()).then(()=>{modal();toast('Login ho gaya')}).catch(()=>toast('Galat OTP'))}
+auth.onAuthStateChanged(u=>{me=u;unsubs.forEach(f=>f());unsubs=[];db.orders=[];db.users=[];if(!u)return render();
+ var ref=fs.collection('users').doc(u.uid);
+ ref.get().then(s=>{if(s.exists)return;var code='RS'+u.uid.slice(0,6).toUpperCase();
+  var mk=rb=>ref.set({phone:u.phoneNumber,code:code,wallet:0,refs:0,refBy:rb||'',paid:false}).then(()=>fs.collection('codes').doc(code).set({uid:u.uid}));
+  return pendRef?fs.collection('codes').doc(pendRef).get().then(c=>mk(c.exists&&c.data().uid!==u.uid?pendRef:''),()=>mk('')):mk('')}).then(listen)});
+function listen(){var ad=isAdmin();
+ unsubs.push((ad?fs.collection('orders'):fs.collection('orders').where('uid','==',me.uid)).onSnapshot(s=>{var n=db.orders.length;db.orders=s.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>b.t-a.t);if(ad&&n&&db.orders.length>n)toast('Naya order aaya!');if(!document.getElementById('md'))render()}));
+ if(ad)unsubs.push(fs.collection('users').onSnapshot(s=>{db.users=s.docs.map(d=>Object.assign({id:d.id},d.data()));if(!document.getElementById('md'))render()}));
+ else unsubs.push(fs.collection('users').doc(me.uid).onSnapshot(s=>{db.users=s.exists?[Object.assign({id:s.id},s.data())]:[];if(!document.getElementById('md'))render()}))}
+
+/* ---------- SHOP ---------- */
+function shop(){var u=myU();
+ document.getElementById('ttl').textContent='🛍️ ReSell Bazaar';
+ document.getElementById('hr').innerHTML=(me?'<button onclick="wallet()">💰 ₹'+(u?u.wallet:0)+'</button> ':'<button onclick="login()">Login</button> ')+'<button onclick="cartView()">🛒 '+cart.length+'</button>';
+ document.getElementById('app').innerHTML='<div class="hero"><h2>Sasta, bharosemand, ghar tak delivery</h2><div>Doston ko refer karo aur har successful order par ₹'+REF_BONUS+' kamao.</div></div><input id="q" type="search" placeholder="🔍 Product search karo…" oninput="renderGrid()" value="'+esc(Q)+'"><div id="gd"></div>';renderGrid()}
+function pc(p){return '<div class="card"><div class="pimg">'+img(p)+'</div>'+(p.feat?'<span class="tag" style="background:var(--pr2)">⭐ Featured</span>':'')+'<div>'+esc(p.name)+'</div><div class="price">₹'+p.price+'</div><div style="height:8px"></div><button class="p" onclick="add(\''+p.id+'\')">Cart me daalo</button></div>'}
+function renderGrid(){var q=document.getElementById('q');Q=q?q.value.trim().toLowerCase():'';var L=db.products.filter(p=>!Q||p.name.toLowerCase().indexOf(Q)>-1),g=document.getElementById('gd');if(!g)return;if(!L.length){g.innerHTML='<p class="mu">'+(Q?'Is naam se koi product nahi mila.':'Abhi koi product nahi hai.')+'</p>';return}var F=Q?[]:L.filter(p=>p.feat),h='';if(F.length)h+='<h3>⭐ Featured</h3><div class="grid">'+F.map(pc).join('')+'</div><h3>Sabhi products</h3>';g.innerHTML=h+'<div class="grid">'+L.map(pc).join('')+'</div>'}
+function add(id){cart.push(id);toast('Cart me add ho gaya');shop()}
+function wallet(){var u=myU()||{wallet:0,code:'…',refs:0};modal('<h3>Meri kamai</h3><div class="price" style="font-size:28px">₹'+u.wallet+'</div><p>Aapka referral code: <b>'+u.code+'</b></p><p class="mu">Dost is code se judkar order kare aur admin accept kare to ₹'+REF_BONUS+' milte hain. Ab tak '+u.refs+' referral safal.</p><button class="s" onclick="auth.signOut();modal()">Logout</button>')}
+function cartView(){if(!cart.length)return modal('<h3>Cart khali hai</h3>');var t=0,h='<h3>Aapka cart</h3>';cart.forEach((id,i)=>{var p=db.products.find(x=>x.id===id);if(!p)return;t+=p.price;h+='<div class="row"><span>'+esc(p.name)+'</span><span>₹'+p.price+' <a href="#" onclick="cart.splice('+i+',1);cartView();shop();return false">✕</a></span></div>'});modal(h+'<hr><div class="row"><b>Total</b><b>₹'+t+'</b></div><br><button class="p" onclick="checkout()">Order karo</button>')}
+function checkout(){if(!me){modal();return login()}
+ modal('<h3>Delivery details</h3><label>Naam</label><input id="cn"><label>Phone</label><input id="cp" inputmode="tel" value="'+esc((me.phoneNumber||'').slice(3))+'"><label>Poora address</label><input id="ca" placeholder="Ghar, gali, shehar, pincode"><button class="s" onclick="loc()" style="width:100%;margin-bottom:10px">📍 Live location lo</button><div id="lc" class="mu" style="margin-bottom:10px">Location abhi nahi li gayi.</div><button class="p" onclick="place()">Order confirm</button>')}
+function loc(){if(!navigator.geolocation)return toast('Is device me location support nahi hai');document.getElementById('lc').textContent='Location dhundh rahe hain…';navigator.geolocation.getCurrentPosition(p=>{geo={lat:p.coords.latitude,lng:p.coords.longitude};document.getElementById('lc').textContent='✅ Location mil gayi ('+geo.lat.toFixed(4)+', '+geo.lng.toFixed(4)+')'},()=>{document.getElementById('lc').textContent='Permission nahi mili. Address haath se likh dein.'},{enableHighAccuracy:true,timeout:10000})}
+function place(){var n=document.getElementById('cn').value.trim(),p=document.getElementById('cp').value.trim(),a=document.getElementById('ca').value.trim();
+ if(!n||!/^\d{10}$/.test(p)||a.length<8)return toast('Naam, 10 digit phone aur poora address bharo');
+ var t=0,items=[];cart.forEach(id=>{var x=db.products.find(y=>y.id===id);if(x){t+=x.price;items.push(x.name)}});
+ fs.collection('orders').add({uid:me.uid,phone:me.phoneNumber,name:n,cphone:p,addr:a,geo:geo,items:items,total:t,status:'Pending',t:Date.now(),ts:new Date().toLocaleString('en-IN')}).then(()=>{cart=[];geo=null;modal('<h3>🎉 Order mil gaya</h3><p>Admin accept karte hi status update hoga.</p>');shop()}).catch(e=>toast('Order nahi gaya: '+e.code))}
+
+/* ---------- ADMIN ---------- */
+function admin(){document.getElementById('ttl').textContent='⚙️ Admin Panel';
+ document.getElementById('hr').innerHTML='<a href="#" onclick="location.hash=\'\';return false">Dukaan</a>'+(me?' <button onclick="auth.signOut()">Logout</button>':'');
+ if(!me){document.getElementById('app').innerHTML='<div class="card" style="max-width:340px;margin:40px auto"><h3>Admin login</h3><p class="mu">Sirf admin ke mobile number se OTP login hoga.</p><button class="p" onclick="login()">Mobile OTP se login</button></div>';return}
+ if(!isAdmin()){document.getElementById('app').innerHTML='<div class="card" style="max-width:340px;margin:40px auto"><h3>Access nahi hai</h3><p class="mu">Ye number admin ka nahi hai.</p></div>';return}
+ var pend=db.orders.filter(o=>o.status==='Pending').length;
+ var h='<div class="tabs">'+[['orders','📦 Orders'+(pend?' ('+pend+')':'')],['add','➕ Product jodo'],['prods','🏷️ Products'],['users','👥 Users']].map(t=>'<button class="s'+(tab===t[0]?' on':'')+'" onclick="tab=\''+t[0]+'\';admin()">'+t[1]+'</button>').join('')+'</div>';
+ if(tab==='orders')h+=db.orders.length?db.orders.map(o=>{var c=o.status==='Pending'?'var(--wn)':o.status==='Rejected'?'var(--er)':'var(--ok)';return '<div class="card" style="margin-bottom:10px"><div class="row"><b>'+esc(o.id.slice(0,6).toUpperCase())+'</b><span class="tag" style="background:'+c+'">'+o.status+'</span></div><div class="mu">'+esc(o.ts)+' · '+esc(o.phone)+'</div><div>'+esc(o.items.join(', '))+' — <b>₹'+o.total+'</b></div><div>'+esc(o.name)+' · '+esc(o.cphone)+'</div><div class="mu">'+esc(o.addr)+'</div>'+(o.geo?'<a href="https://www.google.com/maps?q='+o.geo.lat+','+o.geo.lng+'" target="_blank" rel="noopener">📍 Map par dekho</a>':'')+(o.status==='Pending'?'<div class="row" style="margin-top:8px"><button class="p" onclick="setSt(\''+o.id+'\',\'Accepted\')">Accept</button><button class="s" onclick="setSt(\''+o.id+'\',\'Rejected\')">Reject</button></div>':o.status==='Accepted'?'<div style="margin-top:8px"><button class="s" onclick="setSt(\''+o.id+'\',\'Shipped\')">Shipped mark karo</button></div>':'')+'</div>'}).join(''):'<p class="mu">Abhi koi order nahi.</p>';
+ if(tab==='add')h+='<div class="card" style="max-width:480px"><label>Product ka naam</label><input id="pn"><label>Becha jaane wala daam (₹)</label><input id="pp" type="number"><label>Supplier cost, jaise Meesho price (₹)</label><input id="pc" type="number"><label>Meesho / supplier link (sirf aapke liye)</label><input id="ps"><label>Photo</label><input id="pi" type="file" accept="image/*"><label><input id="pf" type="checkbox" style="width:auto;margin:0 6px 0 0">⭐ Featured product</label><br><br><button class="p" onclick="addProd()">Save</button></div>';
+ if(tab==='prods')h+='<div class="wrap"><table><tr><th>Product</th><th>Daam</th><th>Cost</th><th>Profit</th><th>Featured</th><th></th></tr>'+db.products.map(p=>'<tr><td>'+esc(p.name)+(p.src?' <a href="'+esc(p.src)+'" target="_blank" rel="noopener">🔗</a>':'')+'</td><td>₹'+p.price+'</td><td>₹'+(p.cost||0)+'</td><td>₹'+(p.price-(p.cost||0))+'</td><td><a href="#" onclick="togFeat(\''+p.id+'\');return false">'+(p.feat?'⭐ Haan':'☆ Nahi')+'</a></td><td><a href="#" onclick="delProd(\''+p.id+'\');return false">Delete</a></td></tr>').join('')+'</table></div>';
+ if(tab==='users')h+='<div class="wrap"><table><tr><th>Phone</th><th>Code</th><th>Wallet</th><th>Refer kiya</th></tr>'+db.users.map(u=>'<tr><td>'+esc(u.phone)+'</td><td>'+u.code+'</td><td>₹'+u.wallet+'</td><td>'+u.refs+'</td></tr>').join('')+'</table></div>';
+ document.getElementById('app').innerHTML=h}
+function setSt(id,s){var o=db.orders.find(x=>x.id===id);fs.collection('orders').doc(id).update({status:s}).then(()=>{if(s!=='Accepted')return;var u=db.users.find(x=>x.id===o.uid);if(u&&u.refBy&&!u.paid)return fs.collection('codes').doc(u.refBy).get().then(c=>{if(!c.exists)return;var b=fs.batch();b.update(fs.collection('users').doc(c.data().uid),{wallet:FV.increment(REF_BONUS),refs:FV.increment(1)});b.update(fs.collection('users').doc(u.id),{paid:true});return b.commit()})}).catch(e=>toast('Error: '+e.code))}
+function addProd(){var n=document.getElementById('pn').value.trim(),p=+document.getElementById('pp').value,c=+document.getElementById('pc').value,s=document.getElementById('ps').value.trim(),f=document.getElementById('pi').files[0],ft=document.getElementById('pf').checked;if(!n||!p)return toast('Naam aur daam zaroori hai');
+ function fin(im){fs.collection('products').add({name:n,price:p,cost:c,src:s,img:im||'',emoji:'📦',feat:ft}).then(()=>{tab='prods';admin();toast('Product jud gaya')}).catch(e=>toast('Error: '+e.code))}
+ if(!f)return fin('');var r=new FileReader();r.onload=()=>{var i=new Image();i.onload=()=>{var k=Math.min(1,360/i.width),cv=document.createElement('canvas');cv.width=i.width*k;cv.height=i.height*k;cv.getContext('2d').drawImage(i,0,0,cv.width,cv.height);fin(cv.toDataURL('image/jpeg',.7))};i.src=r.result};r.readAsDataURL(f)}
+function togFeat(id){var p=db.products.find(x=>x.id===id);fs.collection('products').doc(id).update({feat:!p.feat})}
+function delProd(id){if(confirm('Delete karein?'))fs.collection('products').doc(id).delete()}
+render();
+</script></body></html>
